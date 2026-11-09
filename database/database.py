@@ -21,11 +21,13 @@ engine_asy = create_async_engine(
     url= settings.DATABASE_URL_asyncpg,
     echo=False,
     pool_size=5,
-    max_overflow=10
+    max_overflow=10,
+    pool_pre_ping=True
 )
 
 # Фабрика для создания асинхронных сессий SQLAlchemy.
 async_session_factory = async_sessionmaker(
+    autobegin=True,
     bind=engine_asy,
     expire_on_commit=False
 )
