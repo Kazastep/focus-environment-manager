@@ -18,6 +18,19 @@ class Session(BaseModel):
     started_at: datetime
     ended_at: datetime | None = None
 
+# Поля класса SessionCreate (модель создания сессии)
+class SessionCreate(BaseModel):
+    user_id: int
+    name: str | None = None
+
+# Поля класса SessionResponse (модель ответа сессии)
+class SessionResponse(BaseModel):
+    user_id: int
+    session_id: int
+    name: str | None = None
+    started_at: datetime
+    ended_at: datetime | None = None
+
 # Поля класса Event
 class Event(BaseModel):
     event_id: int
