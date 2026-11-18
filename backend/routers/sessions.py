@@ -4,9 +4,14 @@
 from fastapi import APIRouter, status, Response
 from fastapi.responses import JSONResponse
 
+<<<<<<< HEAD
 from backend.pydantic.models import Session, SessionCreate, SessionResponse
 from storage import sessions_db # Временное хранилище
 from sqlalchemy import insert
+=======
+from backend.pydantic.models import Session
+from backend.storage import sessions_db # Временное хранилище
+>>>>>>> dev
 
 # Роутер сущности
 router = APIRouter(prefix="/sessions")
