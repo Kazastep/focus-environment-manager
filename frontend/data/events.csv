@@ -1,0 +1,10 @@
+session_id,timestamp,app,window_title,state,duration
+1,2026-12-04 09:00:00,Code.exe,main.py,active,600
+1,2026-12-04 09:10:00,chrome.exe,Docs,active,900
+1,2026-12-04 09:25:00,Code.exe,main.py,active,1200
+1,2026-12-04 09:45:00,Code.exe,main.py,idle,600
+1,2026-12-04 09:55:00,chrome.exe,Mail,active,900
+2,2026-12-04 13:00:00,Telegram.exe,chat,active,300
+2,2026-12-04 13:05:00,Code.exe,app.py,active,1500
+2,2026-12-04 13:30:00,Code.exe,app.py,idle,900
+2,2026-12-04 13:45:00,Telegram.exe,chat,active,600
