@@ -1,3 +1,5 @@
+"""Описание таблиц базы данных с помощью SQLAlchemy Core."""
+
 from sqlalchemy import (
     Table,
     UniqueConstraint,
