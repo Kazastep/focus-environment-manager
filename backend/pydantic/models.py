@@ -31,6 +31,9 @@ class SessionResponse(BaseModel):
     started_at: datetime
     ended_at: datetime | None = None
 
+class SessionUpdate(BaseModel):
+    name: str | None = None
+
 # Поля класса Event
 class Event(BaseModel):
     event_id: int
