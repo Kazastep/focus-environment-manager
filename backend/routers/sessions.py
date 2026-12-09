@@ -1,13 +1,13 @@
 """ Файл sessions с временной логикой и роутем, 
 позже переедет в v1/и файлы моделей и роута и логики.
 """
-from fastapi import APIRouter, status, Response
+from fastapi import APIRouter, status, Response, HTTPException
 from fastapi.responses import JSONResponse
 
 from datetime import datetime, timezone
 
 from backend.pydantic.models import Session, SessionCreate, SessionResponse
-from sqlalchemy import insert
+from sqlalchemy import insert, update
 from backend.storage import sessions_db # Временное хранилище
 
 from database.models import sessions_table
@@ -34,14 +34,12 @@ async def get_session(session_id:int):
     return sessions_db[session_id]
 
 
-@router.post("", status_code= status.HTTP_201_CREATED)
+@router.post("", response_model=SessionResponse, status_code= status.HTTP_201_CREATED)
 async def post_session(session:SessionCreate) -> SessionResponse:
     """ 
     Создаёт рабочую сессию в PostgreSQL.
     ID генерируется автоматически, время начала устанавливает backend.
     """
-    # Временная генерация ID до перехода на автоинкремент в PostgreSQL.
-    # При пустой базе мы присваиваем один, если нет то к максимальному прибавляем один
     started_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
     stmt = (insert(sessions_table).values(
@@ -57,6 +55,35 @@ async def post_session(session:SessionCreate) -> SessionResponse:
         created_session = res.mappings().one()
 
     return SessionResponse(**created_session)
+
+
+@router.post("/{session_id}/stop", response_model=SessionResponse, status_code= status.HTTP_200_OK)
+async def stop_session(session_id:int) -> SessionResponse:
+    """
+    Завершение сессии, по ID, если нет то 404
+    """
+    ended_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    stmt = (update(sessions_table).values(
+            ended_at = ended_at
+        )
+        .where(
+            sessions_table.c.session_id == session_id,
+            sessions_table.c.ended_at.is_(None)
+        )
+        .returning(sessions_table)
+    )
+
+    async with async_session_factory.begin() as db:
+        res = await db.execute(stmt)
+        updated_session = res.mappings().one_or_none()
+
+    if updated_session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Активная сессия не найдена"
+        )
+
+    return SessionResponse(**updated_session)
 
 
 @router.put("/{session_id}", status_code= status.HTTP_200_OK)
