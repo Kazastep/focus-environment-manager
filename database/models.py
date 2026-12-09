@@ -33,7 +33,7 @@ sessions_table = Table(
     "sessions",
     metadata_obj,
     Column("session_id", Integer, primary_key=True),
-    Column("name", String, nullable=False),
+    Column("name", String),
     Column("user_id", Integer, ForeignKey("users.user_id"), nullable=False),
     Column("started_at", DateTime, nullable=False),
     Column("ended_at", DateTime),
