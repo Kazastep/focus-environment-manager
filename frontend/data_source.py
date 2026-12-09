@@ -20,6 +20,7 @@ DATA_FILE = Path(__file__).parent / "data" / "events.csv"
 
 IDLE = "idle"
 REQUIRED_COLUMNS = ["session_id", "timestamp", "app", "window_title", "state", "duration"]
+NON_EMPTY_COLUMNS = ["session_id", "timestamp", "app", "state", "duration"]
 
 SESSION_LABELS = {
     "session_id": "Сессия",
@@ -31,15 +32,29 @@ SESSION_LABELS = {
 
 
 def load_events() -> pd.DataFrame:
-    """Читает события из CSV, проверяет колонки и сортирует по сессии и времени.
+    """Читает события из CSV и проверяет их перед расчётами.
 
-    Сортировка нужна для подсчёта переключений: порядок строк должен совпадать с порядком во времени.
-    Если колонки нет, выбрасывает ValueError с её названием, а не считает с пропусками.
+    Проверки:
+    - все колонки таблицы events на месте;
+    - в ключевых колонках нет пустых значений;
+    - duration — число.
+
+    Любая ошибка даёт ValueError с описанием. Тихо считать с пропусками нельзя.
+    Сортировка по сессии и времени нужна для подсчёта переключений.
     """
     df = pd.read_csv(DATA_FILE, parse_dates=["timestamp"])
+
     missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
     if missing:
         raise ValueError(f"В файле событий нет колонок: {', '.join(missing)}")
+
+    empty = [c for c in NON_EMPTY_COLUMNS if df[c].isna().any()]
+    if empty:
+        raise ValueError(f"В файле событий есть пустые значения в колонках: {', '.join(empty)}")
+
+    if not pd.api.types.is_numeric_dtype(df["duration"]):
+        raise ValueError("Колонка duration должна содержать числа (секунды)")
+
     return df.sort_values(["session_id", "timestamp"]).reset_index(drop=True)
 
 
