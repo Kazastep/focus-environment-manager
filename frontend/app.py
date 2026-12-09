@@ -1,12 +1,22 @@
+"""Главная страница дашборда (версия FE-05: вкладки).
+
+Здесь только отображение: все расчёты находятся в data_source.py.
+Запуск из папки проекта: python -m streamlit run frontend/app.py
+"""
+
 import streamlit as st
 
 from data_source import compute_metrics, load_events, session_summary
 
 st.set_page_config(page_title="Focus Dashboard", layout="wide")
 st.title("Focus Environment Manager")
-st.caption("Данные: заглушка (CSV). Подключение к API — следующий этап.")
+st.caption("Тестовые данные (CSV). Подключение к API — следующий этап.")
 
 df = load_events()
+if df.empty:
+    st.warning("Нет событий для отображения.")
+    st.stop()
+
 m = compute_metrics(df)
 
 c1, c2, c3, c4 = st.columns(4)
@@ -20,7 +30,7 @@ tab_sessions, tab_apps, tab_history, tab_future = st.tabs(
 )
 
 with tab_sessions:
-    st.caption("Запуск и остановка сессий из дашборда появятся после подключения API.")
+    st.caption("Запуск и остановка сессий появятся после подключения API.")
     st.dataframe(session_summary(df))
 
 with tab_apps:
