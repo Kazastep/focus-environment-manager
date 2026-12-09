@@ -4,14 +4,14 @@
 from fastapi import APIRouter, status, Response
 from fastapi.responses import JSONResponse
 
-<<<<<<< HEAD
+from datetime import datetime, timezone
+
 from backend.pydantic.models import Session, SessionCreate, SessionResponse
-from storage import sessions_db # Временное хранилище
 from sqlalchemy import insert
-=======
-from backend.pydantic.models import Session
 from backend.storage import sessions_db # Временное хранилище
->>>>>>> dev
+
+from database.models import sessions_table
+from database.database import async_session_factory
 
 # Роутер сущности
 router = APIRouter(prefix="/sessions")
@@ -35,15 +35,28 @@ async def get_session(session_id:int):
 
 
 @router.post("", status_code= status.HTTP_201_CREATED)
-async def post_session(session:SessionCreate):
+async def post_session(session:SessionCreate) -> SessionResponse:
     """ 
-    Создает сессию без айди, айди присваиваем автоматически внутри ручки
+    Создаёт рабочую сессию в PostgreSQL.
+    ID генерируется автоматически, время начала устанавливает backend.
     """
     # Временная генерация ID до перехода на автоинкремент в PostgreSQL.
     # При пустой базе мы присваиваем один, если нет то к максимальному прибавляем один
-    await with async_factory
+    started_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
-    return session
+    stmt = (insert(sessions_table).values(
+            user_id = session.user_id,
+            name = session.name,
+            started_at = started_at
+        )
+        .returning(sessions_table)
+    )
+
+    async with async_session_factory.begin() as db:
+        res= await db.execute(stmt)
+        created_session = res.mappings().one()
+
+    return SessionResponse(**created_session)
 
 
 @router.put("/{session_id}", status_code= status.HTTP_200_OK)
