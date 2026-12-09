@@ -219,3 +219,5 @@ __marimo__/
 
 # Test files
 test_insert*
+
+test_analytics.py
