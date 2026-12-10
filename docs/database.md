@@ -1,13 +1,20 @@
 # База данных
 
-В проекте используется **PostgreSQL 16** для хранения пользователей, рабочих сессий, событий активности и статистики.
+В проекте используется **PostgreSQL 16** для хранения пользователей,
+рабочих сессий, событий активности и статистики.
 
-Для локальной разработки PostgreSQL запускается через Docker Compose. Backend взаимодействует с базой данных через SQLAlchemy.
+Для локальной разработки PostgreSQL и Backend запускаются через Docker Compose.
+Миграции базы данных автоматически применяются отдельным сервисом `migrations`.
+
+Backend взаимодействует с базой данных через SQLAlchemy Core
+и асинхронный драйвер asyncpg.
 
 ## 1. Используемые технологии
 
 - PostgreSQL 16 — реляционная база данных.
-- Docker Compose — запуск PostgreSQL в контейнере.
+- Docker — контейнеризация Backend.
+- Docker Compose — управление запуском PostgreSQL, Backend
+  и сервиса миграций Alembic.
 - SQLAlchemy Core — описание таблиц и выполнение SQL-запросов.
 - asyncpg — асинхронный драйвер PostgreSQL.
 - psycopg — синхронный драйвер PostgreSQL (используется для учебных проверок).
@@ -16,75 +23,161 @@
 
 ## 2. Настройка окружения
 
-Перед запуском необходимо создать `.env` в корне проекта на основе `.env.example`.
+## 2. Настройка окружения
+
+Перед запуском необходимо создать `.env` в корне проекта
+на основе `.env.example`.
 
 Пример переменных:
 
 ```dotenv
-POSTGRES_USER=focus_user
-POSTGRES_PASSWORD=your_password
-POSTGRES_DB=focus_db
-POSTGRES_HOST=127.0.0.1
-POSTGRES_PORT=5440
+POSTGRES_USER=user
+POSTGRES_PASSWORD=pass
+POSTGRES_DB=fem_db
+POSTGRES_HOST=db
+POSTGRES_PORT=5432
+POSTGRES_EXTERNAL_PORT=5440
+
+BACKEND_PORT=8000
 ```
 
-Значения пользователя, пароля и базы должны соответствовать настройкам PostgreSQL в `compose.yaml`.
+### Назначение переменных окружения
 
-**Важно:** файл `.env` не должен попадать в Git.
+| Переменная | Назначение |
+|---|---|
+| `POSTGRES_USER` | Имя пользователя PostgreSQL |
+| `POSTGRES_PASSWORD` | Пароль пользователя PostgreSQL |
+| `POSTGRES_DB` | Название базы данных |
+| `POSTGRES_HOST` | Сетевое имя сервиса PostgreSQL |
+| `POSTGRES_PORT` | Внутренний порт PostgreSQL |
+| `POSTGRES_EXTERNAL_PORT` | Порт PostgreSQL на компьютере |
+| `BACKEND_PORT` | Порт Backend на компьютере |
+
+Docker Compose считывает значения из `.env` и передаёт необходимые
+переменные окружения соответствующим контейнерам через блок `environment`.
+
+Файл `.env.example` содержит демонстрационные значения
+для локальной разработки.
+
+**Важно:** файл `.env` исключён из Git и контекста сборки Docker
+через `.gitignore` и `.dockerignore`.
 
 ## 3. Запуск PostgreSQL
+
+### Запуск всей Backend-инфраструктуры
 
 Из корневой директории проекта:
 
 ```bash
-docker compose up -d
+docker compose up --build
 ```
 
-Проверка состояния:
+Docker Compose обеспечивает запуск PostgreSQL, проверку готовности
+базы данных, применение миграций Alembic и запуск Backend.
+
+### Отдельный запуск PostgreSQL
+
+При необходимости запустить только базу данных:
 
 ```bash
-docker compose ps
+docker compose up -d db
 ```
 
-Просмотр логов:
+### Проверка состояния контейнеров
+
+```bash
+docker compose ps -a
+```
+
+### Просмотр логов PostgreSQL
 
 ```bash
 docker compose logs db
 ```
 
-Остановка контейнеров:
+### Остановка контейнеров
 
 ```bash
 docker compose stop
 ```
 
-Удаление контейнеров без удаления именованных томов:
+### Удаление контейнеров без удаления именованных томов
 
 ```bash
 docker compose down
 ```
 
-Не используйте `docker compose down -v`, если необходимо сохранить данные PostgreSQL.
+### Проверка готовности PostgreSQL
+
+Для проверки готовности базы данных используется `healthcheck`
+с утилитой `pg_isready`.
+
+Параметры проверки:
+
+- `interval: 5s` — интервал между проверками.
+- `timeout: 3s` — максимальное время одной проверки.
+- `retries: 5` — количество последовательных неудачных проверок.
+- `start_period: 10s` — начальный период инициализации.
+
+Сервис миграций запускается только после перехода PostgreSQL
+в состояние `healthy`.
 
 ## 4. Подключение к PostgreSQL
 
-При запуске Python непосредственно на компьютере:
+## 4. Подключение к PostgreSQL
+
+PostgreSQL использует разные адреса подключения в зависимости
+от расположения клиента.
+
+### Подключение с локального компьютера
 
 ```text
 HOST=127.0.0.1
 PORT=5440
 ```
 
-При запуске backend внутри того же Docker Compose (если соответствующий сервис настроен):
+Используется для подключения через DBeaver, psql и другие
+локальные инструменты.
+
+### Подключение внутри Docker Compose
 
 ```text
 HOST=db
 PORT=5432
 ```
 
-`db` — имя сервиса PostgreSQL в Compose.
+Используется сервисами `backend` и `migrations`.
 
-Внутри Docker Compose контейнеры обращаются друг к другу через внутреннюю сеть Docker.
+`db` — сетевое имя сервиса PostgreSQL, определённое
+в `compose.yaml`.
+
+Docker Compose автоматически создаёт общую сеть,
+внутри которой контейнеры могут обращаться друг к другу
+по названиям сервисов.
+
+### Публикация порта PostgreSQL
+
+В `compose.yaml` используется следующая конфигурация:
+
+```yaml
+ports:
+  - "127.0.0.1:${POSTGRES_EXTERNAL_PORT}:5432"
+```
+
+Внешний порт PostgreSQL настраивается через
+`POSTGRES_EXTERNAL_PORT`.
+
+Внутренний порт PostgreSQL остаётся равным `5432`.
+
+| Источник подключения | Адрес | Порт |
+|---|---|---|
+| Локальный компьютер | 127.0.0.1 | 5440 |
+| Backend | db | 5432 |
+| Alembic | db | 5432 |
+
+При запуске Python непосредственно на компьютере необходимо
+переопределить `POSTGRES_HOST` и `POSTGRES_PORT` на соответствующие
+внешние параметры подключения.
 
 ## 5. Структура файлов
 
@@ -93,24 +186,33 @@ database/
 ├── config.py        # Настройки подключения
 ├── database.py      # Engine и фабрика сессий
 ├── models.py        # Описание таблиц
+├── queries.py       # Запросы к базе данных
 ├── core.py          # Создание таблиц
 └── test_insert.py   # Учебная проверка INSERT
 ```
 
 ## 6. Создание и обновление таблиц
 
+## 6. Создание и обновление таблиц
+
 Для управления структурой PostgreSQL используется **Alembic**.
 
-Перед применением миграций необходимо установить Python-зависимости, настроить `.env` и запустить PostgreSQL.
+При запуске проекта через Docker Compose миграции применяются
+автоматически отдельным сервисом `migrations`.
 
-Из корневой директории проекта:
+Команда, выполняемая внутри контейнера:
 
 ```bash
-docker compose up -d db
 alembic upgrade head
 ```
 
-Команда `alembic upgrade head` применяет все ещё не выполненные миграции до последней версии.
+Команда применяет все ещё не выполненные миграции до последней версии.
+
+Для отдельного применения миграций через Docker Compose:
+
+```bash
+docker compose run --rm migrations
+```
 
 Основные таблицы:
 
@@ -125,23 +227,23 @@ alembic upgrade head
 
 Метод `create_all()` может создавать отсутствующие таблицы, но не заменяет механизм миграций. Для обычного развёртывания проекта используется Alembic.
 
+
 ## 7. Проверка через DBeaver
 
 Настройки подключения:
 
-```text
-Host: localhost
-Port: 5440
-Database: focus_db
-Username: значение POSTGRES_USER
-Password: значение POSTGRES_PASSWORD
-```
+- Host: `127.0.0.1`
+- Port: значение `POSTGRES_EXTERNAL_PORT` (по умолчанию 5440).
+- Database: значение `POSTGRES_DB`.
+- Username: значение `POSTGRES_USER`.
+- Password: значение `POSTGRES_PASSWORD`.
 
 После подключения таблицы находятся в:
 
 `Schemas → public → Tables`
 
-Необходимо убедиться, что существуют `users`, `sessions`, `events`, `statistics`.
+Необходимо убедиться, что существуют таблицы `users`,
+`sessions`, `events`, `statistics` и `alembic_version`.
 
 ## 8. Работа с данными
 
@@ -174,23 +276,93 @@ Password: значение POSTGRES_PASSWORD
 
 ## 9. Сохранность данных
 
-Данные PostgreSQL должны храниться в постоянном томе Docker.
+Для постоянного хранения данных PostgreSQL используется
+именованный Docker Volume `pgdata`.
 
-При использовании именованного тома данные сохраняются после:
+Конфигурация в `compose.yaml`:
+
+```yaml
+volumes:
+  - pgdata:/var/lib/postgresql/data
+```
+
+Объявление именованного тома:
+
+```yaml
+volumes:
+  pgdata:
+```
+
+Том существует независимо от жизненного цикла контейнера PostgreSQL.
+
+Данные сохраняются после выполнения:
 
 - `docker compose stop`
 - `docker compose down`
 - `docker compose up -d`
+- `docker compose up --build`
 
-Команда `docker compose down -v` удаляет тома, управляемые Compose, и может привести к потере данных.
+Просмотр существующих томов:
 
-Перед использованием необходимо проверить фактическую конфигурацию `volumes` в `compose.yaml`.
+```bash
+docker volume ls
+```
+
+**Внимание:** команда `docker compose down -v` удаляет
+именованный том `pgdata` вместе с данными PostgreSQL.
+
+В рамках задачи BE-04 сохранность данных проверена путём
+создания рабочей сессии, пересоздания контейнеров
+и повторного получения записи через API.
 
 ## 10. Миграции базы данных (Alembic)
 
-Для управления схемой PostgreSQL используется **Alembic** с асинхронным подключением через `asyncpg`.
+### Автоматизация миграций (BE-04)
 
-Конфигурация миграций находится в `alembic.ini` и `alembic/env.py`. Описания таблиц берутся из `metadata_obj` в `database/models.py`, а параметры подключения — из `database/config.py`.
+Для автоматического применения миграций в Docker Compose
+создан отдельный сервис `migrations`.
+
+Сервис использует тот же Dockerfile, что и Backend,
+но переопределяет команду запуска:
+
+```yaml
+command: ["alembic", "upgrade", "head"]
+```
+
+Порядок запуска сервисов:
+
+1. Запуск PostgreSQL.
+2. Проверка готовности PostgreSQL через `healthcheck`.
+3. Запуск сервиса `migrations`.
+4. Применение миграций Alembic.
+5. Успешное завершение сервиса `migrations`.
+6. Запуск Backend.
+
+Сервис миграций является одноразовым: после успешного
+выполнения он завершается с кодом `0`.
+
+Backend зависит от успешного завершения миграций через
+условие `service_completed_successfully`.
+
+Если миграции завершатся ошибкой, зависимый Backend
+не будет запущен.
+
+При повторном запуске Alembic проверяет текущую ревизию
+базы данных через таблицу `alembic_version`
+и применяет только недостающие миграции.
+
+### Управление миграциями
+
+| Команда | Назначение |
+|---|---|
+| `docker compose run --rm migrations` | Применение миграций |
+| `docker compose exec backend alembic current` | Текущая ревизия |
+| `docker compose exec backend alembic history` | История миграций |
+| `docker compose exec backend alembic heads` | Последние ревизии |
+| `docker compose logs migrations` | Логи применения миграций |
+
+Команды с `docker compose exec backend` требуют
+запущенного контейнера Backend.
 
 ### Первоначальная миграция (DB-03)
 
@@ -231,20 +403,14 @@ Password: значение POSTGRES_PASSWORD
 
 ### Миграция
 
-Для добавления необязательного названия создана миграция Alembic:
-
-`6cdf401da665_add_optional_session_name.py`
-
-Миграция добавляет столбец `name`, допускающий `NULL`.
-
-Для применения миграций используется:
+Для отдельного применения миграций:
 
 ```bash
-alembic upgrade head
+docker compose run --rm migrations
 ```
 
 Для проверки текущей версии:
 
 ```bash
-alembic current
+docker compose exec backend alembic current
 ```

@@ -42,22 +42,29 @@ Focus Environment Manager собирает данные об активност�
 Первоначально desktop-агент разрабатывается для **Windows**. Система рассчитана на локальный запуск одним пользователем.
 
 Подробный состав MVP, ограничения и критерии готовности: [Требования к MVP](docs/requirements.md).
-
 ## Технологии
 
 | Компонент | Технология |
 |---|---|
 | Desktop Agent | Python, Windows |
-| Backend | Python, FastAPI |
-| Database | PostgreSQL |
+| Backend | Python 3.12, FastAPI, Uvicorn |
+| Database | PostgreSQL 16 |
+| Работа с БД | SQLAlchemy Core, asyncpg |
+| Миграции | Alembic |
+| Контейнеризация | Docker, Docker Compose |
 | Frontend | Будет определено командой |
 | Управление проектом | GitHub Issues, Projects, Pull Requests |
 
-### Установка Python-зависимостей
+## Установка Python-зависимостей
 
-Все Python-зависимости проекта находятся в файле `requirements.txt` в корне репозитория.
+При запуске Backend через Docker Compose все необходимые зависимости
+устанавливаются автоматически во время сборки Docker-образа.
 
-Файл содержит библиотеки, необходимые для работы FastAPI, взаимодействия с PostgreSQL и выполнения миграций Alembic.
+Ручная установка зависимостей необходима при разработке компонентов
+вне Docker, запуске локальных тестов и работе с инструментами Python.
+
+Все Python-зависимости проекта находятся в файле `requirements.txt`
+в корне репозитория.
 
 **Создание виртуального окружения:**
 
@@ -89,11 +96,31 @@ python -m pip check
 
 ## База данных
 
-Для хранения данных используется **PostgreSQL 16**, запущенный через Docker Compose.
+Для хранения данных используется **PostgreSQL 16**, запущенный через
+Docker Compose.
 
-Backend взаимодействует с PostgreSQL через асинхронный SQLAlchemy.
+Backend взаимодействует с PostgreSQL через SQLAlchemy Core
+и асинхронный драйвер asyncpg.
 
-В базе данных предусмотрены четыре основные таблицы: `users`, `sessions`, `events`, `statistics`.
+В базе данных предусмотрены четыре основные таблицы:
+- `users`;
+- `sessions`;
+- `events`;
+- `statistics`.
+
+Описание таблиц находится в `database/models.py`.
+
+Изменения структуры базы данных выполняются через миграции Alembic.
+При запуске Docker Compose миграции применяются автоматически
+отдельным сервисом `migrations`.
+
+Данные PostgreSQL сохраняются в именованном Docker Volume `pgdata`,
+что обеспечивает их сохранность при пересоздании контейнеров.
+
+### Документация
+
+- [Настройка и запуск базы данных](docs/database.md)
+- [Технические решения по базе данных](docs/decisions/0001-database.md)
 
 **Документация:**
 
@@ -117,39 +144,93 @@ alembic upgrade head
 Для проверки текущей версии схемы:
 
 ```bash
-alembic current
+docker compose exec backend alembic current
 ```
 
 Описание таблиц находится в `database/models.py`. Изменения структуры PostgreSQL выполняются через миграции Alembic.
 
 Подробнее: [Настройка и запуск базы данных](docs/database.md).
 
-## Запуск Backend
+## Запуск через Docker Compose
 
-После установки зависимостей, настройки `.env`, запуска PostgreSQL и применения миграций запустите FastAPI из корня проекта:
+Docker Compose обеспечивает автоматический запуск Backend, PostgreSQL и применение миграций Alembic.
+
+### Подготовка окружения
+
+Создайте файл `.env` на основе `.env.example` и при необходимости измените параметры конфигурации.
+
+### Запуск
+
+Из корневой директории проекта выполните:
 
 ```bash
-uvicorn backend.app:app --reload
+docker compose up --build
 ```
 
+Docker Compose автоматически:
+
+- собирает образы Backend и сервиса миграций;
+- запускает PostgreSQL;
+- проверяет готовность базы данных;
+- применяет миграции Alembic;
+- запускает FastAPI через Uvicorn.
+
 После запуска доступны:
+- [Swagger UI](http://127.0.0.1:8000/docs)
+- [OpenAPI-схема](http://127.0.0.1:8000/openapi.json)
+- PostgreSQL: `127.0.0.1:5440`
 
-- Swagger UI: `http://127.0.0.1:8000/docs`
-- OpenAPI-схема: `http://127.0.0.1:8000/openapi.json`
+Адреса указаны для стандартных параметров из `.env.example`.
 
-Флаг `--reload` предназначен для локальной разработки и автоматически перезапускает сервер при изменении Python-файлов.
+### Управление контейнерами
+
+Запуск в фоновом режиме:
+
+```bash
+docker compose up -d
+```
+
+Просмотр состояния контейнеров:
+
+```bash
+docker compose ps -a
+```
+
+Просмотр логов:
+
+```bash
+docker compose logs -f
+```
+
+Остановка и удаление контейнеров:
+
+```bash
+docker compose down
+```
+
+Данные PostgreSQL сохраняются в именованном томе `pgdata` при остановке и пересоздании контейнеров.
+
+Подробнее: [Настройка и запуск базы данных](docs/database.md).
 
 ## Структура репозитория
 
 ```text
 focus-environment-manager/
-├── agent/       # Сбор активности
-├── backend/     # API и серверная логика
-├── database/    # Работа с базой данных
-├── frontend/    # Веб-интерфейс
-├── tests/       # Тесты
-├── docs/        # Документация проекта
-└── .github/     # Шаблоны Issue и PR, CODEOWNERS
+├── agent/              # Сбор активности
+├── alembic/            # Миграции базы данных
+├── analytics/          # Аналитика активности
+├── backend/            # API и серверная логика
+│   └── Dockerfile      # Сборка образа Backend
+├── database/           # Работа с базой данных
+├── frontend/           # Веб-интерфейс
+├── tests/              # Тесты
+├── docs/               # Документация проекта
+├── .github/            # Шаблоны Issue и PR, CODEOWNERS
+├── .dockerignore       # Исключения из контекста сборки
+├── .env.example        # Шаблон переменных окружения
+├── alembic.ini         # Конфигурация Alembic
+├── compose.yaml        # Конфигурация Docker Compose
+└── requirements.txt    # Зависимости Python
 ```
 
 ## Разработка
@@ -179,6 +260,7 @@ focus-environment-manager/
 - [Архитектура](docs/architecture.md) — компоненты системы и их взаимодействие.
 - [Правила разработки](CONTRIBUTING.md) — работа с ветками, коммитами и Pull Requests.
 - [Работа с доской проекта](docs/project-board.md) — управление задачами и демонстрациями.
+- [Контейнеризация Backend](docs/decisions/0002-docker-compose.md) — архитектурные решения по Docker Compose.
 
 ## План разработки
 
@@ -193,10 +275,16 @@ focus-environment-manager/
 🚧 Проект находится на этапе разработки MVP.
 
 **Реализовано:**
+
 - Первоначальная структура PostgreSQL.
 - Подключение SQLAlchemy Core и асинхронного драйвера asyncpg.
 - Миграции базы данных через Alembic.
 - API создания, получения, изменения и завершения рабочих сессий (BE-02).
+- Контейнеризация Backend через Docker (BE-04).
+- Единый запуск Backend и PostgreSQL через Docker Compose.
+- Автоматическая проверка готовности PostgreSQL через healthcheck.
+- Автоматическое применение миграций Alembic при запуске.
+- Постоянное хранение данных PostgreSQL через Docker Volume.
 
 **В разработке / запланировано:**
 - Desktop Agent для Windows.
