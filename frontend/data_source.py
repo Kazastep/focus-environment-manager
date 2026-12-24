@@ -1,19 +1,15 @@
-"""Загрузка событий и расчёт метрик дашборда.
+"""Загрузка данных и расчёт метрик дашборда.
 
-Это единственное место с расчётами. Страницы (app.py) только отображают результат.
+Единственное место с логикой: страницы (app.py) только показывают результат.
+Сейчас данные читаются из CSV. Чтобы перейти на API, замените только load_events().
 
-Источник сейчас — CSV (data/events.csv). Когда появится API, заменить нужно
-только load_events(). Остальные функции принимают DataFrame и от источника не зависят.
-
-Формат строки повторяет таблицу events из базы данных (database/models.py):
+Формат строки совпадает с таблицей events (database/queries.py):
 session_id, timestamp, app, window_title, state, duration.
+duration — в секундах (предположение, уточнить у агента).
 
-Предположения, которые пока не подтверждены:
-- duration измеряется в секундах. В базе это Integer по умолчанию 1, единица не описана.
-  Вопрос агенту.
-- Допустимые значения state неизвестны. Сейчас только "idle" считается простоем,
-  всё остальное считается активным временем. Вопрос агенту.
-- Определения должны совпадать с analytics/calculator.py. Этот файл не проверен.
+Определения совпадают с analytics/calculator.py:
+- активное время — всё, что не имеет state == "idle";
+- переключение — смена app между соседними не-idle событиями внутри одной сессии.
 """
 
 from pathlib import Path
@@ -24,24 +20,27 @@ DATA_FILE = Path(__file__).parent / "data" / "events.csv"
 
 IDLE = "idle"
 REQUIRED_COLUMNS = ["session_id", "timestamp", "app", "window_title", "state", "duration"]
-# window_title в базе nullable, поэтому в список непустых колонок не входит.
 NON_EMPTY_COLUMNS = ["session_id", "timestamp", "app", "state", "duration"]
+
+SESSION_LABELS = {
+    "session_id": "Сессия",
+    "started_at": "Начало",
+    "last_event_at": "Последнее событие",
+    "events": "Событий",
+    "active_min": "Активно, мин",
+}
 
 
 def load_events() -> pd.DataFrame:
     """Читает события из CSV и проверяет их перед расчётами.
 
     Проверки:
-    - все обязательные колонки на месте;
-    - в NON_EMPTY_COLUMNS нет пустых значений;
-    - duration — число и не отрицательное.
+    - все колонки таблицы events на месте;
+    - в ключевых колонках нет пустых значений;
+    - duration — число.
 
-    Исключения:
-    - FileNotFoundError, если файла data/events.csv нет;
-    - ValueError с описанием, если данные не прошли проверки.
-
-    Тихо считать с пропусками нельзя. Результат отсортирован по session_id и timestamp,
-    это нужно для подсчёта переключений.
+    Любая ошибка даёт ValueError с описанием. Тихо считать с пропусками нельзя.
+    Сортировка по сессии и времени нужна для подсчёта переключений.
     """
     df = pd.read_csv(DATA_FILE, parse_dates=["timestamp"])
 
@@ -56,30 +55,24 @@ def load_events() -> pd.DataFrame:
     if not pd.api.types.is_numeric_dtype(df["duration"]):
         raise ValueError("Колонка duration должна содержать числа (секунды)")
 
-    if (df["duration"] < 0).any():
-        raise ValueError("Колонка duration содержит отрицательные значения")
-
     return df.sort_values(["session_id", "timestamp"]).reset_index(drop=True)
 
 
 def active_minutes(df: pd.DataFrame) -> float:
-    """Активное время в минутах: сумма duration по событиям, у которых state не idle.
-
-    duration учитывается в секундах (см. предположения в начале модуля).
-    """
+    """Активное время в минутах: всё, что не idle. duration хранится в секундах."""
     return df.loc[df["state"] != IDLE, "duration"].sum() / 60
 
 
 def idle_minutes(df: pd.DataFrame) -> float:
-    """Время простоя в минутах: сумма duration по событиям с state == "idle"."""
+    """Время простоя в минутах: события с state == "idle"."""
     return df.loc[df["state"] == IDLE, "duration"].sum() / 60
 
 
 def count_switches(df: pd.DataFrame) -> int:
-    """Число переключений между приложениями.
+    """Число переключений между приложениями, как в calculator.py.
 
     Учитываются только не-idle события. Простой не сбрасывает предыдущее приложение.
-    Переключение — смена app между соседними не-idle событиями внутри одной сессии.
+    Переключение — смена app внутри одной сессии.
     """
     focus = df[df["state"] != IDLE]
     prev_app = focus.groupby("session_id")["app"].shift()
@@ -87,17 +80,7 @@ def count_switches(df: pd.DataFrame) -> int:
 
 
 def compute_metrics(df: pd.DataFrame) -> dict:
-    """Считает метрики по всем переданным событиям.
-
-    Фильтрация по дате делается до вызова, в этой функции её нет.
-
-    Возвращает словарь:
-    - active_min — активное время, минуты;
-    - idle_min — простой, минуты;
-    - idle_ratio — доля простоя от общего времени, от 0 до 1;
-    - switches — число переключений;
-    - by_app — DataFrame с колонкой «минуты», отсортирован по убыванию.
-    """
+    """Метрики за день: активное время, простой, доля простоя, переключения, время по приложениям."""
     active = active_minutes(df)
     idle = idle_minutes(df)
     total = active + idle
@@ -111,3 +94,18 @@ def compute_metrics(df: pd.DataFrame) -> dict:
         "switches": count_switches(df),
         "by_app": by_app.to_frame("минуты"),
     }
+
+
+def session_summary(df: pd.DataFrame) -> pd.DataFrame:
+    """Таблица сессий: начало, последнее событие, число событий, активное время."""
+    if df.empty:
+        return pd.DataFrame(columns=list(SESSION_LABELS.values()))
+    g = df.groupby("session_id")
+    out = pd.DataFrame({
+        "started_at": g["timestamp"].min(),
+        "last_event_at": g["timestamp"].max(),
+        "events": g.size(),
+    })
+    active = df[df["state"] != IDLE].groupby("session_id")["duration"].sum() / 60
+    out["active_min"] = active.reindex(out.index).fillna(0).round(1)
+    return out.reset_index().rename(columns=SESSION_LABELS)

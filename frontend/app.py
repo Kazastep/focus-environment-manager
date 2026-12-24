@@ -1,3 +1,9 @@
+"""Главная страница дашборда.
+
+Здесь только отображение: все расчёты находятся в data_source.py.
+Запуск из папки проекта: python -m streamlit run frontend/app.py
+"""
+
 from datetime import datetime
 
 import pandas as pd
