@@ -126,8 +126,7 @@ Backend взаимодействует с PostgreSQL через SQLAlchemy Core
 
 - [Настройка и запуск базы данных](docs/database.md)
 - [Технические решения по базе данных](docs/decisions/0001-database.md)
-
-Для локального запуска PostgreSQL:
+- [Desktop Agent](docs/agent.md)
 
 Для локального запуска PostgreSQL:
 
